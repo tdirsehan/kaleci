@@ -24,7 +24,7 @@ function reactionDuration(s){
   if(!s)return 0;
   if(s.outcome==='KURTARDI!')return less?1.72:2.66;
   if(s.outcome==='GOL!')return 2.16;
-  return 1.32;
+  return s.outcome==='AUT!'?1.72:1.32;
 }
 function movePose(i,x,side,y,angle=0){
   const [ ,,,,h,px,py]=moves[i];
@@ -362,6 +362,14 @@ function contact(p,x,y){
     if(i*i+j*j<=r*r&&mask[4*((i+r)*(2*r+1)+j+r)+3]>115)return true;
   return false;
 }
+// All distances are in goal heights. A clean miss cannot be saved.
+function classifyShot(s){
+  const x=Math.abs(s.tx),y=s.ty,r=.044,post=.041;
+  const beyond=Math.hypot(Math.max(0,x-1.5-post),Math.max(0,y-1-post));
+  if(beyond>r)return 'AUT!';
+  if(contact(pose(s,1,0),s.tx,y))return 'KURTARDI!';
+  return x+r>=1.5||y+r>=1?'DİREK!':'GOL!';
+}
 function shoot(){
   if(phase!=='ready'||!aim||paused)return;
   soundStart();
@@ -377,8 +385,7 @@ function shoot(){
   const dx=dir?origin+dir*clamp(Math.abs(delta)+(.5-Math.random())*difficulty.error,.58,reach):clamp(x,-.205,.205);
   const dy=read?y:.15+Math.random()*.73;
   shot={tx:x,ty:y,dx,dy,dir,high,speed,origin,duration: .8-q*.34,elapsed:0,spin:x*.065,scored:false};
-  const edge=Math.max(Math.abs(x)-1.5,y-1);
-  shot.outcome=contact(pose(shot,1,0),x,y)?'KURTARDI!':edge<-.037?'GOL!':edge<.079?'DİREK!':'AUT!';
+  shot.outcome=classifyShot(shot);
   shot.fx=Math.sign(x||1)*(.45+Math.random()*.45);
   play();
 }
@@ -411,7 +418,7 @@ function score(s){
     tone(1120,980,.34,.69);tone(517,496,.35,.39);noise(1760,.29,.15);
   }else if(s.outcome==='KURTARDI!'){tone(119,48,.7,.19);noise(650,.82,.26);noise(440,.33,.83)}
   else noise(430,.4,1);
-  const el=$('result');el.style.color=goal?lime:'#fff';el.textContent=s.outcome;
+  const el=$('result');el.style.color=goal?lime:s.outcome==='AUT!'?'#ffcf58':'#fff';el.textContent=s.outcome;
   if(!less)el.animate([{opacity:0,scale:'.73'},{opacity:1,scale:'1.05',offset:.55},{scale:'1'}],{duration:260});
 }
 function ready(){
@@ -432,7 +439,9 @@ function finish(){
   $('finalScore').textContent=goals+' / 5 GOL';
   $('summary').innerHTML=dots.innerHTML;
   const saves=results.filter(a=>a==='KURTARDI!').length;
-  $('report').textContent=saves+' kurtarış · '+(5-goals-saves)+' kaçan şut';
+  const outs=results.filter(a=>a==='AUT!').length;
+  const posts=results.filter(a=>a==='DİREK!').length;
+  $('report').textContent=saves+' kurtarış · '+outs+' aut · '+posts+' direk';
   panel.showModal();
 }
 function ballPath(t,s){
@@ -447,7 +456,7 @@ function rebound(s,a){
     const b=Math.min(.88,s.ty)*Math.max(0,1-3.3*f*f)+Math.max(0,1-Math.abs(f-.68)*8)*.11;
     return {x:lerp(x,C,k*.081),y:Math.min(F-G*.086,lerp(y,F-G*(.086+b),k)),r:G*.041,floor:F-G*.044};
   }
-  if(s.outcome==='AUT!')return {x:x+(x-C)*dt*.64,y:y-G*(.28*dt-.74*dt*dt),r:G*.043/(1+dt),floor:F-G*.12*dt};
+  if(s.outcome==='AUT!')return {x:x+(x-C)*dt*.94,y:y-G*(s.ty>1?.73*dt:.15*dt-.31*dt*dt),r:G*.044/(1+dt),floor:F-G*.12*dt};
   const post=s.outcome==='DİREK!',bounce=dt*.92;
   return {x:x+G*bounce*s.fx*(post?-1.8:2.7),y:Math.min(F+G*.38*dt,y+G*(-.44*dt+1.55*dt*dt)),r:G*(.044+.075*dt),floor:F+G*.52*dt};
 }
@@ -464,7 +473,7 @@ function drawBall(c,b,t){
 function guide(c){
   const q=power(),s={tx:aim.x,ty:aim.y,spin:aim.x*.065};
   const x=C+aim.x*G,y=F-aim.y*G;
-  const color=q>.85||aim.y>.964||Math.abs(aim.x)>1.464?'#ff784d':lime;
+  const color=q>.85||aim.y>=.956||Math.abs(aim.x)>=1.456?'#ff784d':lime;
   c.save();
   for(let i=1;i<=12;i++){
     const p=ballPath(i/15,s);c.globalAlpha=.28+i*.05;
@@ -508,7 +517,10 @@ function frame(now){
   c.drawImage(scene,0,0,W,H);flashLights(c);goal(c,impact);
   const b=s?(a?rebound(s,a):ballPath(t,s)):{x:C,y:Y,r:R,floor:Y+R};
   const behind=a&&['GOL!','AUT!'].includes(s.outcome);
-  if(behind)drawBall(c,b,t+a*.36);
+  if(behind){
+    if(s.outcome==='AUT!')c.globalAlpha=1-smooth((a-.26)/.42);
+    drawBall(c,b,t+a*.36);c.globalAlpha=1;
+  }
   drawMan(c,p);
   celebration(c,p,a);
   if(!s&&aim)guide(c);
@@ -527,7 +539,7 @@ function frame(now){
 function power(){return pointer===null?.25:clamp(.25+(clock-held)*.83)}
 function target(e){
   const x=(e.clientX-C)/G,y=(F-e.clientY)/G;
-  return {x:clamp(x,-1.72,1.72),y:clamp(y,.045,1.23)};
+  return {x:clamp(x,-2.45,2.45),y:clamp(y,.045,1.64)};
 }
 function cancel(){
   if(phase!=='ready')return;
@@ -538,7 +550,7 @@ let lastSpeed=null;
 field.onpointerdown=e=>{
   if(phase!=='ready'||pointer!==null||paused||e.button!==0)return;
   const onBall=Math.hypot(e.clientX-C,e.clientY-Y)<R*1.75;
-  if(!onBall&&(e.clientY<T-G*.23||e.clientY>F+G*.18||Math.abs(e.clientX-C)>G*1.77))return;
+  if(!onBall&&e.clientY>F+G*.18)return;
   soundStart();field.setPointerCapture(e.pointerId);pointer=e.pointerId;
   lastSpeed=$('speed').textContent;
   held=clock;aim=onBall?{x:0,y:.49}:target(e);
@@ -550,7 +562,7 @@ field.onpointermove=e=>{
     if(e.pointerId===pointer)aim=target(e);
     return;
   }
-  if(e.pointerType==='mouse')aim=e.clientY>=T-G*.18&&e.clientY<=F+.1*G&&Math.abs(e.clientX-C)<G*1.67?target(e):null;
+  if(e.pointerType==='mouse')aim=e.clientY<=F+.18*G?target(e):null;
 };
 field.onpointerup=e=>{
   if(e.pointerId!==pointer)return;
