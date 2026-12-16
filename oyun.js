@@ -9,7 +9,35 @@ const sprites=sheet.map(()=>document.createElement('canvas'));
 let W,H,D,C,G,A,B,T,F,R,Y,portrait,loaded=false,ball,clock=0,prev=0;
 let phase='loading',aim=null,pointer=null,held=0,shot=null,results=[],goals=0,record=0,replaying=false,paused=false;
 const particles=[], dots=$('dots'), panel=$('panel');
-try{record=+localStorage.kaleciBest||0}catch{}
+const presets=[
+  {label:'Basit',key:'kaleciBestEasy',read:.46,penalty:.27,range:1.25,error:.39},
+  {label:'Orta',key:'kaleciBest',read:.77,penalty:.32,range:1.49,error:.22},
+  {label:'Zor',key:'kaleciBestHard',read:.955,penalty:.22,range:1.65,error:.105}
+];
+const options=[...$('levels').querySelectorAll('button')];
+let level=1;
+try{const saved=Number(localStorage.kaleciLevel);if(presets[saved])level=saved}catch{}
+function loadLevel(){
+  record=0;
+  try{record=+localStorage.getItem(presets[level].key)||0}catch{}
+  options.forEach((b,i)=>{
+    b.setAttribute('aria-pressed',String(level===i));
+    b.title=level===i?'Seçili seviye':presets[i].label+' seviyesinde yeni seri başlat';
+  });
+}
+function resetSeries(){
+  results=[];goals=0;lastSpeed=null;$('speed').textContent='–';
+  $('meter').hidden=true;ready();field.focus({preventScroll:true});
+}
+options.forEach((b,i)=>b.onclick=()=>{
+  if(!loaded||phase!=='ready'||pointer!==null)return;
+  soundStart();field.focus({preventScroll:true});
+  if(i===level)return;
+  level=i;try{localStorage.kaleciLevel=level}catch{}
+  loadLevel();resetSeries();
+  tone(370,480,.11,.09);tone(490+level*85,515+level*85,.08,.13,.05);
+});
+loadLevel();
 function hud(){
   $('turn').textContent=Math.min(5,results.length+1);
   $('goals').textContent=goals;
@@ -41,7 +69,10 @@ function fit(){
   W=innerWidth;H=innerHeight;D=Math.min(2,devicePixelRatio||1,2880/Math.max(W,H));
   portrait=W<=H&&H>=500;C=W/2;
   G=Math.min(W*(portrait?.91:.735)/3,H*.385);
-  A=C-G*1.5;B=C+G*1.5;F=H*(portrait?.563:.603);T=F-G;
+  F=H*(portrait?.563:.603);
+  const minTop=$('levels').getBoundingClientRect().bottom+Math.min(18,H*.024);
+  G=Math.min(G,Math.max(30,(F-minTop)/1.041));
+  A=C-G*1.5;B=C+G*1.5;T=F-G;
   R=Math.min(W*.1,H*(portrait?.049:.061));Y=H*(portrait?.737:.783);
   field.width=scene.width=W*D;field.height=scene.height=H*D;
   ctx.setTransform(D,0,0,D,0,0);
@@ -127,19 +158,61 @@ function flashLights(c){
     disc(c,x,y,G*.048,light);
   }c.restore();
 }
-// Procedural stadium audio. Only start after an interaction.
-let ac,bus,buffer,muted=false;
+// Two independent channels keep the stadium loop running between shots.
+let ac,bus,buffer,muted=false,ambience,stand,activeReaction;
+const clips={}, preparations=['tribun','gol','tepki'].map(async id=>{
+  try{
+    const response=await fetch(id+'.mp3');
+    if(!response.ok)throw Error('Ses yüklenemedi');
+    return [id,await response.arrayBuffer()];
+  }catch{return null}
+});
+function mixCrowd(volume,time=.22){
+  if(!ambience)return;
+  const now=ac.currentTime,g=ambience.gain;
+  g.cancelScheduledValues(now);g.setTargetAtTime(volume,now,time);
+}
+function reaction(goal){
+  if(!ac||muted)return;
+  const clip=clips[goal?'gol':'tepki'];
+  if(!clip){noise(870,goal?.52:.28,1.68);return}
+  const source=ac.createBufferSource(),gain=ac.createGain();
+  source.buffer=clip;source.playbackRate.value=(goal?1:.965)+Math.random()*.044;
+  gain.gain.value=goal?.94:.65;source.connect(gain).connect(bus);
+  if(activeReaction)activeReaction.gain.setTargetAtTime(0,ac.currentTime,.075);
+  activeReaction=gain;source.start(ac.currentTime+.032);
+}
 function soundStart(){
   if(muted)return;
   try{
-    if(ac){if(ac.state==='suspended')ac.resume();return}
+    if(ac){if(ac.state==='suspended')ac.resume().catch(()=>{});return}
     ac=new (window.AudioContext||window.webkitAudioContext)();
-    bus=ac.createGain();bus.gain.value=.48;bus.connect(ac.destination);
+    ac.resume().catch(()=>{});
+    const limiter=ac.createDynamicsCompressor();
+    limiter.threshold.value=-9;limiter.knee.value=8;limiter.ratio.value=7;
+    limiter.attack.value=.003;limiter.release.value=.19;limiter.connect(ac.destination);
+    bus=ac.createGain();bus.gain.value=.74;bus.connect(limiter);
+    ambience=ac.createGain();ambience.gain.value=0;ambience.connect(bus);
     buffer=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate);
     let a=buffer.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1;
-    noise(660,.115,0);noise(1550,.035,0);
+    for(const file of preparations)file.then(async data=>{
+      if(!data)return;
+      const [id,bytes]=data;
+      clips[id]=await ac.decodeAudioData(bytes);
+      if(id!=='tribun')return;
+      stand=ac.createBufferSource();stand.buffer=clips.tribun;stand.loop=true;
+      stand.connect(ambience);stand.start();mixCrowd(.77,.13);
+      $('sound').classList.toggle('on',!muted);
+    }).catch(()=>{});
+    noise(580,.029,0);noise(1430,.012,0);
   }catch{ac=null}
 }
+document.addEventListener('pointerdown',e=>{
+  if(!e.target.closest('#sound'))soundStart();
+},{capture:true});
+document.addEventListener('keydown',e=>{
+  if(!e.target.closest('#sound')&&['Enter','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))soundStart();
+});
 function noise(freq,vol,duration){
   if(!ac||!buffer)return;
   let s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),now=ac.currentTime;
@@ -211,11 +284,12 @@ function shoot(){
   const scatter=.014+Math.max(0,q-.85)*1.05;
   const x=aim.x+scatter*(Math.random()*2-1),y=Math.max(.044,aim.y+scatter*(Math.random()*2-1));
   const origin=resting().x,delta=x-origin;
-  const read=Math.random()<.84-.32*q+results.length*.023;
+  const difficulty=presets[level];
+  const read=Math.random()<Math.min(.97,difficulty.read-difficulty.penalty*q+results.length*.013);
   const dir=read?(Math.abs(delta)<.31?0:Math.sign(delta)):(Math.random()<.21?0:(delta>0?-1:1));
   const high=read?y>.49:Math.random()>.5;
-  const reach=1.52-q*.31;
-  const dx=dir?origin+dir*clamp(Math.abs(delta)+(.5-Math.random())*.21,.58,reach):clamp(x,-.205,.205);
+  const reach=difficulty.range-q*.31;
+  const dx=dir?origin+dir*clamp(Math.abs(delta)+(.5-Math.random())*difficulty.error,.58,reach):clamp(x,-.205,.205);
   const dy=read?y:.15+Math.random()*.73;
   shot={tx:x,ty:y,dx,dy,dir,high,speed,origin,duration: .8-q*.34,elapsed:0,spin:x*.065,scored:false};
   const edge=Math.max(Math.abs(x)-1.5,y-1);
@@ -224,6 +298,8 @@ function shoot(){
   play();
 }
 function play(){
+  options.forEach(b=>b.disabled=true);
+  mixCrowd(.38,.08);
   phase='flight';aim=null;pointer=null;shot.elapsed=0;shot.scored=false;
   $('speed').textContent=shot.speed;
   $('result').textContent='';$('tag').hidden=$('meter').hidden=$('hint').hidden=true;
@@ -238,12 +314,14 @@ function score(s){
   if(!replaying){
     results.push(s.outcome);
     if(goal)goals++;
-    if(goals>record){record=goals;try{localStorage.kaleciBest=record}catch{}}
+    if(goals>record){record=goals;try{localStorage.setItem(presets[level].key,record)}catch{}}
     hud();
   }
+  reaction(goal);
+  mixCrowd(goal?.97:.53,.19);
   if(goal){
-    noise(960,.9,1.9);noise(430,.64,2.15);noise(3300,.14,.42);
-    [392,493.88,587.33,784].forEach((n,i)=>tone(n,n,.14,.42,.08+i*.085));
+    noise(3300,.12,.33);
+    [392,493.88,587.33,784].forEach((n,i)=>tone(n,n,.066,.39,.1+i*.085));
   }else if(s.outcome==='DİREK!'){
     tone(1120,980,.34,.69);tone(517,496,.35,.39);noise(1760,.29,.15);
   }else if(s.outcome==='KURTARDI!'){tone(119,48,.7,.19);noise(650,.82,.26);noise(440,.33,.83)}
@@ -252,6 +330,8 @@ function score(s){
   if(!less)el.animate([{opacity:0,scale:'.73'},{opacity:1,scale:'1.05',offset:.55},{scale:'1'}],{duration:260});
 }
 function ready(){
+  options.forEach(b=>b.disabled=false);
+  mixCrowd(.77);
   phase='ready';pointer=null;aim=null;shot=null;replaying=false;
   $('hint').hidden=$('tag').hidden=false;
   $('result').textContent='';$('replay').hidden=true;
@@ -261,6 +341,8 @@ function ready(){
 function finish(){
   phase='end';$('replay').hidden=true;$('result').textContent='';
   $('rules').hidden=true;$('finish').hidden=false;
+  mixCrowd(.46);
+  $('finalLevel').textContent=presets[level].label.toLocaleUpperCase('tr')+' SEVİYE';
   $('verdict').textContent=goals===5?'KUSURSUZ SERİ':goals>=3?'SERİYİ KAZANDIN':'SERİYİ TAŞKIN KAZANDI';
   $('finalScore').textContent=goals+' / 5 GOL';
   $('summary').innerHTML=dots.innerHTML;
@@ -407,10 +489,11 @@ $('help').onclick=()=>{
 function resume(){panel.close();paused=false;field.focus()}
 $('resume').onclick=resume;
 panel.oncancel=e=>{e.preventDefault();if(phase==='end')$('restart').click();else resume()};
-$('restart').onclick=()=>{results=[];goals=0;$('speed').textContent='–';lastSpeed=null;ready();resume()};
+$('restart').onclick=()=>{resume();resetSeries()};
 $('watch').onclick=()=>{resume();replaying=true;play()};
 $('sound').onclick=()=>{
-  muted=!muted;if(!muted)soundStart();if(bus)bus.gain.value=muted?0:.48;
+  muted=!muted;if(!muted)soundStart();if(bus)bus.gain.setTargetAtTime(muted?0:.74,ac.currentTime,.018);
+  $('sound').classList.toggle('on',!!stand&&!muted);
   $('wave').setAttribute('d',muted?'M16 9l6 6m-6 0 6-6':'M16 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14');
   $('sound').ariaLabel=$('sound').title=muted?'Sesi aç':'Sesi kapat';field.focus();
 };
@@ -420,7 +503,7 @@ $('full').onclick=async()=>{
   catch{$('full').hidden=true}field.focus();
 };
 document.onfullscreenchange=()=>{$('full').ariaLabel=$('full').title=document.fullscreenElement?'Tam ekrandan çık':'Tam ekran'};
-document.onvisibilitychange=()=>{if(ac)document.hidden?ac.suspend():ac.resume()};
+document.onvisibilitychange=()=>{if(ac)(document.hidden?ac.suspend():ac.resume()).catch(()=>{})};
 window.addEventListener('resize',fit);
 hud();fit();
 bg.src='stadyum.webp';keeper.src='kaleci.webp';

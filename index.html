@@ -9,7 +9,7 @@
 <link rel="icon" href="arma.svg">
 <link rel="preload" href="stadyum.webp" as="image">
 <link rel="preload" href="kaleci.webp" as="image">
-<link rel="stylesheet" href="oyun.css">
+<link rel="stylesheet" href="oyun.css?v=2">
 </head>
 <body>
 <main>
@@ -26,6 +26,11 @@
 <button id="help" aria-label="Nasıl oynanır?" title="Nasıl oynanır?"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 4 2.2C12.4 12 12 12.3 12 13.6M12 16.6v.1"/></svg></button>
 <button id="full" aria-label="Tam ekran" title="Tam ekran"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m0 6v5h5m6 0h5v-5m0-6V4h-5"/></svg></button>
 </nav>
+<div id="levels" role="group" aria-label="Zorluk seviyesi">
+<button data-level="0" aria-pressed="false"><i></i>Basit</button>
+<button data-level="1" aria-pressed="true"><i></i>Orta</button>
+<button data-level="2" aria-pressed="false"><i></i>Zor</button>
+</div>
 </header>
 <div id="tag"><i>1</i> T. DİRSEHAN</div>
 <div id="hint"><svg viewBox="0 0 24 24"><path d="M9 13V5a1.7 1.7 0 0 1 3.4 0v6-2a1.7 1.7 0 0 1 3.4 0v3-1a1.7 1.7 0 0 1 3.4 0v5q0 5-5 5h-2q-3 0-5-3l-3-5q-.5-3 2-2l2.8 3M5 7a5.7 5.7 0 1 1 11.4-2"/></svg><span id="instruction">Saha hazırlanıyor…</span></div>
@@ -40,11 +45,13 @@
 <div id="rules">
 <small>PENALTI SERİSİ</small><h2>Nasıl oynanır?</h2>
 <p>Kalede Taşkın Dirsehan var. Beş şutta en az üç gol atarak seriyi kazan.</p>
+<p>Seviye yükseldikçe kaleci topun yönünü daha iyi tahmin eder ve köşelere daha iyi uzanır. Seviye değişince yeni seri başlar. Her seviyenin rekoru ayrıdır.</p>
 <p>Kalede bir noktaya dokun veya topu hedefe sürükleyip bırak. Basılı tutarak şutun hızını artır. Çubuk kırmızıya geçerse isabet azalır.</p>
 <p>Klavyede yön tuşlarıyla nişan al. Boşluk tuşunu basılı tutup bırak. Şutu iptal etmek için Esc’ye bas.</p>
 <button class="primary" id="resume">OYUNA DÖN</button>
 </div>
 <div id="finish" hidden>
+<div id="finalLevel"></div>
 <small id="verdict"></small><h2 id="finalScore"></h2>
 <div id="summary"></div><p id="report"></p>
 <button class="primary" id="restart">YENİ SERİ &nbsp; ↗</button>
@@ -53,5 +60,5 @@
 </dialog>
 </main>
 <script src="top.js"></script>
-<script src="oyun.js"></script>
+<script src="oyun.js?v=2"></script>
 </body></html>
