@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Kaleci • Taşkın Dirsehan’a karşı penaltı</title>
+<meta name="description" content="Kalede Taşkın Dirsehan var. Beş penaltıdan kaçını gole çevirebilirsin?">
+<meta name="theme-color" content="#050e1e">
+<link rel="icon" href="arma.svg">
+<link rel="preload" href="stadyum.webp" as="image">
+<link rel="preload" href="kaleci.webp" as="image">
+<link rel="stylesheet" href="oyun.css">
+</head>
+<body>
+<main>
+<canvas id="field" tabindex="0" aria-label="Penaltı sahası. Kaleye tıkla veya topu sürükleyip bırak. Yön tuşlarıyla nişan al, boşlukla vur."></canvas>
+<header>
+<h1><img src="arma.svg" alt=""><span>KALECİ</span></h1>
+<div class="score glass">
+<div>GOL <b id="goals">0</b></div>
+<div id="dots" aria-label="Penaltılar"></div>
+<div><b id="turn">1</b><span>/5</span> ŞUT</div>
+</div>
+<nav>
+<button id="sound" title="Sesi kapat" aria-label="Sesi kapat"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="wave" d="M16 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></button>
+<button id="help" aria-label="Nasıl oynanır?" title="Nasıl oynanır?"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 4 2.2C12.4 12 12 12.3 12 13.6M12 16.6v.1"/></svg></button>
+<button id="full" aria-label="Tam ekran" title="Tam ekran"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m0 6v5h5m6 0h5v-5m0-6V4h-5"/></svg></button>
+</nav>
+</header>
+<div id="tag"><i>1</i> T. DİRSEHAN</div>
+<div id="hint"><svg viewBox="0 0 24 24"><path d="M9 13V5a1.7 1.7 0 0 1 3.4 0v6-2a1.7 1.7 0 0 1 3.4 0v3-1a1.7 1.7 0 0 1 3.4 0v5q0 5-5 5h-2q-3 0-5-3l-3-5q-.5-3 2-2l2.8 3M5 7a5.7 5.7 0 1 1 11.4-2"/></svg><span id="instruction">Saha hazırlanıyor…</span></div>
+<footer>
+<div class="stat"><svg viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H3q0 6 5 6m9-6h4q0 6-5 6m-4 2v5m-4 1h8"/></svg><div>REKOR<strong id="record">0 <em>/ 5</em></strong></div></div>
+<div class="stat speed"><div>ŞUT HIZI<strong><span id="speed">–</span> <em>km/sa</em></strong></div><svg viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0zM12 14l5-6"/><circle cx="12" cy="14" r="1"/></svg></div>
+</footer>
+<div id="result" aria-live="polite"></div>
+<div id="meter" hidden><span id="charge"></span></div>
+<div id="replay" hidden>● &nbsp; TEKRAR</div>
+<dialog id="panel" class="glass">
+<div id="rules">
+<small>PENALTI SERİSİ</small><h2>Nasıl oynanır?</h2>
+<p>Kalede Taşkın Dirsehan var. Beş şutta en az üç gol atarak seriyi kazan.</p>
+<p>Kalede bir noktaya dokun veya topu hedefe sürükleyip bırak. Basılı tutarak şutun hızını artır. Çubuk kırmızıya geçerse isabet azalır.</p>
+<p>Klavyede yön tuşlarıyla nişan al. Boşluk tuşunu basılı tutup bırak. Şutu iptal etmek için Esc’ye bas.</p>
+<button class="primary" id="resume">OYUNA DÖN</button>
+</div>
+<div id="finish" hidden>
+<small id="verdict"></small><h2 id="finalScore"></h2>
+<div id="summary"></div><p id="report"></p>
+<button class="primary" id="restart">YENİ SERİ &nbsp; ↗</button>
+<button class="secondary" id="watch">Son şutu tekrar izle</button>
+</div>
+</dialog>
+</main>
+<script src="top.js"></script>
+<script src="oyun.js"></script>
+</body></html>
