@@ -5,7 +5,91 @@ const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), lerp=(a,b,t)=>a+(b-a)*t;
 const smooth=t=>clamp(t)**2*(3-2*clamp(t)), PI=Math.PI, lime='#c1ff39';
 const less=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const sheet=[[141,8,346,620],[691,83,478,536],[7,629,590,625],[558,791,696,345]];
-const sprites=sheet.map(()=>document.createElement('canvas'));
+const actions=new Image();
+// Post-shot motion uses a separate atlas. Contact is resolved before this starts.
+// Rectangles, physical heights and pivots are measured relative to the goal.
+const moves=[
+  [53,131,303,299,.543,.52,.55],   // rise from the dive
+  [477,110,260,319,.604,.56,.53],  // compress
+  [943,3,212,438,.865,.44,.56],    // launch
+  [55,502,346,230,.43,.49,.55],    // draw knees up
+  [507,484,268,215,.403,.44,.53],  // tuck
+  [898,498,315,325,.62,.32,.53],   // absorb landing
+  [96,815,260,437,.838,.50,.54],   // raised fists
+  [500,856,255,384,.623,.50,.52],  // hands on head
+  [923,892,228,346,.567,.50,.52]   // head bowed
+];
+const landingTime=1.79;
+function reactionDuration(s){
+  if(!s)return 0;
+  if(s.outcome==='KURTARDI!')return less?1.72:2.66;
+  if(s.outcome==='GOL!')return 2.16;
+  return 1.32;
+}
+function movePose(i,x,side,y,angle=0){
+  const [ ,,,,h,px,py]=moves[i];
+  return {index:4+i,x,y:y??(h*(1-py)-.006),h,side,angle,px,py,air:y!==undefined};
+}
+function responsePose(s,a,p){
+  if(a<.535||!s||!['KURTARDI!','GOL!'].includes(s.outcome))return p;
+  const side=p.x<0?-1:1;
+  const start=clamp(p.x,-1.22,1.22);
+  const spot=start-side*.075*smooth((a-.53)/.34);
+  if(a<.71)return movePose(0,spot,side);
+  if(s.outcome==='GOL!'){
+    if(a<1.34){
+      const kneel=movePose(7,spot,side);
+      kneel.angle=side*.044*Math.sin((a-.71)*8);
+      return kneel;
+    }
+    const bowed=movePose(8,spot,side);
+    bowed.angle=side*.019*Math.sin((a-1.34)*9);
+    return bowed;
+  }
+  if(less)return movePose(6,spot,1);
+  if(a<.91)return movePose(1,spot,side);
+  if(a<1.02)return movePose(2,spot,side);
+  // Follow the centre of mass on a ballistic arc. The rotation accelerates
+  // as the knees fold and slows when the legs open for contact with the turf.
+  const u=clamp((a-1.02)/(landingTime-1.02));
+  const drift=side*Math.min(.48,.255+Math.abs(spot)*.34);
+  const x=spot-drift*u;
+  if(u<1){
+    const y=lerp(.376,.314,u)+4*.396*u*(1-u);
+    const turn=2*PI*(.34*u+.66*smooth(u));
+    if(u<.09)return movePose(2,x,side,y,-side*turn);
+    if(u<.235)return movePose(3,x,side,y,side*(.85-turn));
+    if(u<.806)return movePose(4,x,side,y,-side*turn);
+    return movePose(5,x,side,y,side*(2*PI-turn));
+  }
+  if(a<1.96)return movePose(5,x,side);
+  const victory=movePose(6,x,1);
+  victory.angle=.025*Math.sin((a-1.96)*11);
+  return victory;
+}
+function celebration(c,p,a){
+  const elapsed=a-1.96;
+  if(less||p.index!==10||elapsed<0||elapsed>.68)return;
+  c.save();
+  c.globalAlpha=clamp(1-elapsed/.68);
+  for(let i=0;i<32;i++){
+    const d=i%2?1:-1,r=(i*31%53)/53;
+    const x=C+G*(p.x+d*(.145+elapsed*(.27+r*.63)));
+    const y=F-G*(.78+elapsed*(.29+.74*((i*47)%71)/71)-1.51*elapsed**2);
+    c.save();c.translate(x,y);c.rotate(i+elapsed*(7+r*10));
+    c.fillStyle=[lime,'#fff','#ffd562','#ff8f32'][i%4];
+    c.fillRect(-G*.006,-G*.013,G*.012,G*.026);
+    c.restore();
+  }
+  c.restore();
+}
+function responseSound(s,a){
+  if(less||s.outcome!=='KURTARDI!')return;
+  if(a>=1.02&&s.cue===0){s.cue++;noise(1600,.175,.48);tone(125,295,.066,.28)}
+  if(a>=landingTime&&s.cue===1){s.cue++;tone(105,44,.36,.15);noise(470,.32,.19)}
+  if(a>=1.96&&s.cue===2){s.cue++;mixCrowd(.99,.12)}
+}
+const sprites=sheet.concat(moves).map(()=>document.createElement('canvas'));
 let W,H,D,C,G,A,B,T,F,R,Y,portrait,loaded=false,ball,clock=0,prev=0;
 let phase='loading',aim=null,pointer=null,held=0,shot=null,results=[],goals=0,record=0,replaying=false,paused=false;
 const particles=[], dots=$('dots'), panel=$('panel');
@@ -258,10 +342,11 @@ function pose(s,t,after){
 function drawMan(c,p){
   const img=sprites[p.index],h=p.h*G,w=h*img.width/img.height;
   const x=C+p.x*G,y=F-p.y*G;
-  shadow(c,x,F+.012*G,G*(p.index<2?.33:.55),.046*G,.63);
+  const lift=p.air?clamp((p.y-.31)*2):0;
+  shadow(c,x,F+.012*G,G*(p.index<2?.33:p.index<4?.55:.32+lift*.1),.046*G,.63-lift*.42);
   if(p.index<2)for(const d of [-1,1])shadow(c,x+d*w*.395,F,G*.111,G*.02,.87);
   c.save();c.translate(x,y);c.rotate(p.angle);c.scale(p.side,1);
-  c.drawImage(img,-w/2,-h/2,w,h);c.restore();
+  c.drawImage(img,-w*(p.px??.5),-h*(p.py??.5),w,h);c.restore();
   $('tag').style.left=x+'px';$('tag').style.top=(y-h/2-Math.min(G*.05,13))+'px';
 }
 // Use the actual opaque area of the chosen frame for contact, including gloves.
@@ -300,7 +385,7 @@ function shoot(){
 function play(){
   options.forEach(b=>b.disabled=true);
   mixCrowd(.38,.08);
-  phase='flight';aim=null;pointer=null;shot.elapsed=0;shot.scored=false;
+  phase='flight';aim=null;pointer=null;shot.elapsed=0;shot.scored=false;shot.cue=0;
   $('speed').textContent=shot.speed;
   $('result').textContent='';$('tag').hidden=$('meter').hidden=$('hint').hidden=true;
   $('replay').hidden=!replaying;
@@ -401,33 +486,42 @@ function frame(now){
   const c=ctx,s=shot;
   let t=0,a=0,impact=null;
   if(s){
-    s.elapsed+=dt*(replaying?.48:1);t=clamp(s.elapsed/s.duration);a=Math.max(0,s.elapsed-s.duration);
+    s.elapsed+=dt*(replaying?(s.elapsed<s.duration+.53?.48:.78):1);t=clamp(s.elapsed/s.duration);a=Math.max(0,s.elapsed-s.duration);
     if(t===1&&!s.scored)score(s);
-    if(a>1.32){
+    responseSound(s,a);
+    if(a>reactionDuration(s)){
       if(results.length===5)finish();else ready();
       return;
     }
     if(a&&s.outcome==='GOL!'&&a<.85)impact={x:C+G*s.tx,y:F-G*s.ty,k:Math.sin(a*15)*Math.exp(-a*4)*2};
   }
+  const p=responsePose(s,a,pose(s,t,a));
   c.save();
   if(s&&!less){
-    const zoom=1+(.084+(replaying?.075:0))*smooth(t)*(1-smooth((a-.75)/.55));
+    const exit=1-smooth((a-reactionDuration(s)+.37)/.37);
+    const focus=smooth((a-.35)/.53)*exit*(reactionDuration(s)>1.4?1:0);
+    const zoom=1+(.084+(replaying?.075:0))*smooth(t)*exit+.12*focus;
     const shake=a&&s.outcome!=='AUT!'?Math.sin(a*92)*4*Math.exp(-a*14):0;
-    c.translate(C,F-G*.5+shake);c.scale(zoom,zoom);c.translate(-C,-F+G*.5);
+    const pivotX=C+G*p.x*focus,pivotY=F-G*(.5+.49*focus);
+    c.translate(pivotX,pivotY+shake);c.scale(zoom,zoom);c.translate(-pivotX,-pivotY);
   }
   c.drawImage(scene,0,0,W,H);flashLights(c);goal(c,impact);
   const b=s?(a?rebound(s,a):ballPath(t,s)):{x:C,y:Y,r:R,floor:Y+R};
   const behind=a&&['GOL!','AUT!'].includes(s.outcome);
   if(behind)drawBall(c,b,t+a*.36);
-  const p=pose(s,t,a);
   drawMan(c,p);
+  celebration(c,p,a);
   if(!s&&aim)guide(c);
   if(s&&t<.65&&!less){
     c.globalAlpha=1-t/.65;
     for(let i of particles)disc(c,C+R*i.dx*11*t,Y+R+R*(4*t*t-i.dy*t*9),R*.04,i.light<.6?'#426114':'#aadb54');
     c.globalAlpha=1;
   }
-  if(!behind)drawBall(c,b,t+a*.39);
+  if(!behind&&a<1.27){
+    c.globalAlpha=1-smooth((a-.9)/.37);
+    drawBall(c,b,t+a*.39);
+    c.globalAlpha=1;
+  }
   c.restore();
 }
 function power(){return pointer===null?.25:clamp(.25+(clock-held)*.83)}
@@ -507,11 +601,18 @@ document.onvisibilitychange=()=>{if(ac)(document.hidden?ac.suspend():ac.resume()
 window.addEventListener('resize',fit);
 hud();fit();
 bg.src='stadyum.webp';keeper.src='kaleci.webp';
-Promise.all([bg.decode(),keeper.decode()]).then(()=>{
-  sheet.forEach(([x,y,w,h],i)=>{
+actions.src='tepkiler.webp';
+Promise.all([bg.decode(),keeper.decode(),actions.decode()]).then(()=>{
+  sheet.concat(moves).forEach(([x,y,w,h],i)=>{
     const tile=sprites[i];tile.width=w;tile.height=h;
     const c=tile.getContext('2d',{willReadFrequently:true});
-    c.drawImage(keeper,x,y,w,h,0,0,w,h);
+    c.drawImage(i<4?keeper:actions,x,y,w,h,0,0,w,h);
+    if(i>=4){
+      const frame=c.getImageData(0,0,w,h);
+      for(let j=3;j<frame.data.length;j+=4)
+        if(frame.data[j]<42)frame.data[j]=0;
+      c.putImageData(frame,0,0);
+    }
     if(i===2){c.clearRect(548,140,42,242);c.clearRect(150,0,440,5)}
     if(i===3)c.clearRect(0,314,56,31);
   });
